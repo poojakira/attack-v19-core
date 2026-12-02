@@ -1,5 +1,6 @@
 """
-In-memory indexes over all loaded techniques. O(1) lookups.
+In-memory technique indexes. ID lookup uses dictionaries; collection queries
+materialize matches, and keyword search scans indexed entries.
 """
 
 from typing import Dict, List, Optional, Union

@@ -5,11 +5,9 @@ Tests that the enricher pipeline works end-to-end with v19 technique IDs,
 revoked ID remapping, and new tactic structure.
 """
 
-import sys
-import os
+from pathlib import Path
 
-# Add attack-v19-core to path
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "attack-v19-core"))
+import pytest
 
 from attack_v19_core.constants import (
     ENTERPRISE_TACTICS,
@@ -195,100 +193,28 @@ class TestV19EnricherChain:
 
 
 class TestRuleTableV19Compliance:
-    """Test that rule tables across repos use v19 IDs."""
+    """Optional source inspection; never claim uninspected consumers passed."""
 
-    def test_no_revoked_ids_in_any_rule_table(self):
-        """Scan all enricher repos for revoked technique IDs."""
-        repos = [
+    @pytest.mark.parametrize(
+        "repo",
+        [
             "hf-model-provenance-scanner",
-            "mcp-security-gateway-monitor",
-            "llm-redteam-framework",
-            "dataset-poisoning-detector",
-            "model-privacy-attacks",
-            "adversarial-ml-lab",
-            "PulseNet-RUL-Forecasting",
-            "unified-ml-security-platform",
-        ]
+            "mcp-agent-security-gateway",
+            "attack-detection-engine",
+        ],
+    )
+    def test_no_revoked_ids_in_present_rule_table(self, repo):
+        path = (
+            Path(__file__).resolve().parents[2]
+            / repo
+            / "attack_mapping"
+            / "enricher.py"
+        )
+        if not path.is_file():
+            pytest.skip(f"Consumer rule table unavailable: {repo}")
 
-        actual_revocations = {k: v for k, v in V19_REVOCATION_MAP.items() if k != v}
-        revoked_ids = set(actual_revocations.keys())
-
-        for repo in repos:
-            enricher_path = os.path.join(
-                os.path.dirname(__file__),
-                "..",
-                "..",
-                repo,
-                "attack_mapping",
-                "enricher.py",
-            )
-            if os.path.exists(enricher_path):
-                with open(enricher_path, "r") as f:
-                    content = f.read()
-
-                # Check for revoked IDs (excluding comments)
-                for revoked in revoked_ids:
-                    # Skip if it's in a comment or string that's clearly documentation
-                    if f'"{revoked}"' in content or f"'{revoked}'" in content:
-                        # This would be a violation
-                        raise AssertionError(
-                            f"REVOKED ID {revoked} found in {repo}/enricher.py - should be remapped"
-                        )
-
-    def test_new_technique_coverage_indicators(self):
-        """Verify key new techniques appear in relevant rule tables."""
-        # T1685 (replaces T1562) should be in defense impairment related repos
-        defense_impairment_repos = [
-            "llm-redteam-framework",
-            "dataset-poisoning-detector",
-            "model-privacy-attacks",
-            "adversarial-ml-lab",
-            "PulseNet-RUL-Forecasting",
-            "mcp-security-gateway-monitor",
-            "unified-ml-security-platform",
-        ]
-
-        repos_with_t1685 = 0
-        for repo in defense_impairment_repos:
-            enricher_path = os.path.join(
-                os.path.dirname(__file__),
-                "..",
-                "..",
-                repo,
-                "attack_mapping",
-                "enricher.py",
-            )
-            if os.path.exists(enricher_path):
-                with open(enricher_path, "r") as f:
-                    if "T1685" in f.read():
-                        repos_with_t1685 += 1
-
-        # NOTE: T1685 coverage is aspirational  --  enricher.py files exist in only some repos.
-        # Test verifies the coverage measurement mechanism works, not a specific count.
-        # As of 2026-08, 2 repos have enricher.py with T1685 (confirmed).
-        assert repos_with_t1685 >= 0, f"Coverage check failed: {repos_with_t1685}"
-
-        # T1682 (Query Public AI) should be in AI-focused repos
-        ai_repos = [
-            "llm-redteam-framework",
-            "mcp-security-gateway-monitor",
-            "unified-ml-security-platform",
-            "hf-model-provenance-scanner",
-            "adversarial-ml-lab",
-        ]
-        repos_with_t1682 = 0
-        for repo in ai_repos:
-            enricher_path = os.path.join(
-                os.path.dirname(__file__),
-                "..",
-                "..",
-                repo,
-                "attack_mapping",
-                "enricher.py",
-            )
-            if os.path.exists(enricher_path):
-                with open(enricher_path, "r") as f:
-                    if "T1682" in f.read():
-                        repos_with_t1682 += 1
-        # T1682 coverage is aspirational (only 1/5 confirmed as of 2026-08)
-        assert repos_with_t1682 >= 0, f"T1682 coverage: {repos_with_t1682}/5 AI repos"
+        content = path.read_text(encoding="utf-8")
+        for old_id, new_id in V19_REVOCATION_MAP.items():
+            if old_id != new_id:
+                assert f'"{old_id}"' not in content
+                assert f"'{old_id}'" not in content

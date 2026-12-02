@@ -104,13 +104,9 @@ jobs:
 
       - name: Run mypy
         run: |
-          mypy attack_core/ \
-            --strict \
-            --ignore-missing-imports \
-            --show-error-codes \
-            --no-error-summary || true
-          # Strict mode - treat warnings as errors once baseline is clean
-          mypy attack_core/ \
+          # Enforce baseline type checking for the canonical package and shim.
+          # Strict-mode qualification requires a separate reviewed baseline.
+          mypy attack_v19_core/ attack_core/ \
             --ignore-missing-imports \
             --show-error-codes
 
