@@ -5,6 +5,7 @@ Returns fully-typed model instances.
 
 import hashlib
 import os
+import tempfile
 from pathlib import Path
 from typing import Dict, List
 from ._distutils_compat import ensure_distutils_version
@@ -12,7 +13,7 @@ from ._distutils_compat import ensure_distutils_version
 ensure_distutils_version()
 
 from mitreattack.stix20 import MitreAttackData  # noqa: E402
-from .download import BUNDLES  # noqa: E402
+from .download import BUNDLES, MAX_BUNDLE_BYTES  # noqa: E402
 from .models import (  # noqa: E402
     Domain,
     Tactic,
@@ -27,12 +28,32 @@ from .models import (  # noqa: E402
 _DEFAULT_STIX_DIR = Path.home() / "attack_data"
 
 
-def _sha256_file(path: Path) -> str:
+def _load_verified_bundle(path: Path, expected: str) -> MitreAttackData:
+    """Parse only the bytes copied and authenticated, never reopen the cache.
+
+    The private temporary directory isolates the parser's filename-based API
+    from concurrent cache replacement. Same-user compromise remains outside
+    this local cache integrity boundary.
+    """
     digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+    total = 0
+    with tempfile.TemporaryDirectory(prefix="attack-verified-") as directory:
+        snapshot = Path(directory) / path.name
+        with path.open("rb") as source, snapshot.open("xb") as target:
+            while chunk := source.read(1024 * 1024):
+                total += len(chunk)
+                if total > MAX_BUNDLE_BYTES:
+                    raise RuntimeError(f"ATT&CK bundle exceeds size limit: {path.name}")
+                digest.update(chunk)
+                target.write(chunk)
+        actual = digest.hexdigest()
+        if actual != expected:
+            raise RuntimeError(
+                f"ATT&CK bundle integrity check failed for {path.name}: "
+                f"expected {expected}, got {actual}. Re-download with "
+                "'python -m attack_v19_core.download --force'."
+            )
+        return MitreAttackData(str(snapshot))
 
 
 class ATTACKLoader:
@@ -74,15 +95,11 @@ class ATTACKLoader:
                 missing.append(filename)
                 continue
             if self.verify_integrity:
-                expected = BUNDLES[filename]["sha256"]
-                actual = _sha256_file(path)
-                if actual != expected:
-                    raise RuntimeError(
-                        f"ATT&CK bundle integrity check failed for {filename}: "
-                        f"expected {expected}, got {actual}. Re-download with "
-                        "'python -m attack_v19_core.download --force'."
-                    )
-            self._raw[domain_key] = MitreAttackData(str(path))
+                self._raw[domain_key] = _load_verified_bundle(
+                    path, BUNDLES[filename]["sha256"]
+                )
+            else:
+                self._raw[domain_key] = MitreAttackData(str(path))
         if missing:
             raise FileNotFoundError(
                 "Missing STIX bundle(s) in "
