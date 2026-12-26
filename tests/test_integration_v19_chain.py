@@ -193,28 +193,49 @@ class TestV19EnricherChain:
 
 
 class TestRuleTableV19Compliance:
-    """Optional source inspection; never claim uninspected consumers passed."""
+    """Optional source inspection; never claim uninspected consumers passed.
 
-    @pytest.mark.parametrize(
-        "repo",
-        [
-            "hf-model-provenance-scanner",
-            "mcp-agent-security-gateway",
-            "attack-detection-engine",
+    Consumers are looked up next to this checkout, or under the directory in
+    ATTACK_V19_CONSUMERS_DIR. Each entry lists the files that actually hold
+    ATT&CK technique IDs in that consumer (verified December 25, 2026).
+    """
+
+    CONSUMER_FILES = {
+        "hf-model-provenance-scanner": ["scanner/attack_mapping/enricher.py"],
+        "attack-detection-engine": [
+            "detection_engine/behavior_detector.py",
+            "detection_engine/healthcare/detector.py",
+            "detection_engine/log_detector.py",
+            "detection_engine/pattern_library.py",
+            "detection_engine/traffic_detector.py",
         ],
-    )
-    def test_no_revoked_ids_in_present_rule_table(self, repo):
-        path = (
-            Path(__file__).resolve().parents[2]
-            / repo
-            / "attack_mapping"
-            / "enricher.py"
-        )
-        if not path.is_file():
-            pytest.skip(f"Consumer rule table unavailable: {repo}")
+        "mcp-agent-security-gateway": [
+            "src/mcp_monitor/siem/attack_simulations.py",
+            "src/mcp_monitor/siem/correlation.py",
+            "src/mcp_monitor/siem/ecs_formatter.py",
+            "src/mcp_monitor/siem/lifecycle.py",
+        ],
+    }
 
-        content = path.read_text(encoding="utf-8")
-        for old_id, new_id in V19_REVOCATION_MAP.items():
-            if old_id != new_id:
-                assert f'"{old_id}"' not in content
-                assert f"'{old_id}'" not in content
+    @staticmethod
+    def _root() -> Path:
+        import os
+
+        override = os.environ.get("ATTACK_V19_CONSUMERS_DIR")
+        return Path(override) if override else Path(__file__).resolve().parents[2]
+
+    @pytest.mark.parametrize("repo", sorted(CONSUMER_FILES))
+    def test_no_revoked_ids_in_present_rule_table(self, repo):
+        paths = [self._root() / repo / rel for rel in self.CONSUMER_FILES[repo]]
+        if not (self._root() / repo).is_dir():
+            pytest.skip(f"Consumer checkout unavailable: {repo}")
+        missing = [str(p) for p in paths if not p.is_file()]
+        # A present checkout with moved files must fail, not silently pass.
+        assert not missing, f"{repo}: expected ATT&CK mapping files missing: {missing}"
+        present = paths
+        revoked = {old for old, new in V19_REVOCATION_MAP.items() if old != new}
+        for path in present:
+            content = path.read_text(encoding="utf-8")
+            for old_id in revoked:
+                assert f'"{old_id}"' not in content, f"{path}: revoked {old_id}"
+                assert f"'{old_id}'" not in content, f"{path}: revoked {old_id}"

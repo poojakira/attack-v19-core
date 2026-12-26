@@ -6,6 +6,8 @@
 
 Detection systems need stable, explainable technique identifiers. This Python library loads pinned MITRE ATT&CK v19.2 STIX bundles, validates their integrity, constructs typed data models and provides consistent technique lookup and remapping for downstream consumers.
 
+**Product brief:** [docs/PRODUCT.md](docs/PRODUCT.md) covers what downstream projects get from the library, which consumers use it at which pin, and the roadmap. Technique inventory is reference data, not detection coverage.
+
 Used as a supporting dependency by the [Attack Detection Engine](https://github.com/poojakira/attack-detection-engine) and [HF Model Provenance Scanner](https://github.com/poojakira/hf-model-provenance-scanner). It is not a detector and cannot establish whether an attack occurred.
 
 ## Architecture
