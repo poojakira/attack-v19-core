@@ -5,6 +5,9 @@ Tests that the enricher pipeline works end-to-end with v19 technique IDs,
 revoked ID remapping, and new tactic structure.
 """
 
+import ast
+import os
+import re
 from pathlib import Path
 
 import pytest
@@ -219,23 +222,50 @@ class TestRuleTableV19Compliance:
 
     @staticmethod
     def _root() -> Path:
-        import os
-
         override = os.environ.get("ATTACK_V19_CONSUMERS_DIR")
         return Path(override) if override else Path(__file__).resolve().parents[2]
 
     @pytest.mark.parametrize("repo", sorted(CONSUMER_FILES))
-    def test_no_revoked_ids_in_present_rule_table(self, repo):
+    def test_no_revoked_ids_in_present_rule_table(self, repo, index):
         paths = [self._root() / repo / rel for rel in self.CONSUMER_FILES[repo]]
         if not (self._root() / repo).is_dir():
+            if os.environ.get("ATTACK_V19_CONSUMERS_DIR"):
+                pytest.fail(f"Missing required consumer: {repo}")
             pytest.skip(f"Consumer checkout unavailable: {repo}")
         missing = [str(p) for p in paths if not p.is_file()]
         # A present checkout with moved files must fail, not silently pass.
         assert not missing, f"{repo}: expected ATT&CK mapping files missing: {missing}"
-        present = paths
-        revoked = {old for old, new in V19_REVOCATION_MAP.items() if old != new}
-        for path in present:
-            content = path.read_text(encoding="utf-8")
-            for old_id in revoked:
-                assert f'"{old_id}"' not in content, f"{path}: revoked {old_id}"
-                assert f"'{old_id}'" not in content, f"{path}: revoked {old_id}"
+        for path in paths:
+            _check_mapping(path, index)
+
+
+def _check_mapping(path, index):
+    # Only inspect source. Never import or run a consumer in the CI job.
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    ids = {
+        node.value.replace("/", ".")
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and re.fullmatch(r"T[0-9]{4}(?:[./][0-9]{3})?", node.value)
+    }
+    # log_detector delegates its rules to pattern_library. Its header lists
+    # the techniques it supports, which must also remain current.
+    if path.name == "log_detector.py":
+        ids.update(
+            re.findall(r"\bT[0-9]{4}(?:\.[0-9]{3})?\b", ast.get_docstring(tree) or "")
+        )
+    assert ids, f"{path}: no mapping IDs found"
+    for tid in sorted(ids):
+        assert index.resolve_attack_id(tid) == tid, f"{path}: revoked {tid}"
+        assert (
+            index.get_exact(tid, Domain.ENTERPRISE) is not None
+        ), f"{path}: unknown or retired {tid}"
+
+
+@pytest.mark.parametrize("tid", ["T1562.001", "T9999.999"])
+def test_invalid_consumer_mapping_fails(tmp_path, index, tid):
+    path = tmp_path / "rules.py"
+    path.write_text(f'RULE = "{tid}"', encoding="utf-8")
+    with pytest.raises(AssertionError, match=re.escape(tid)):
+        _check_mapping(path, index)
