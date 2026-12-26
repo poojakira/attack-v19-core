@@ -45,7 +45,33 @@ jobs:
       - name: Download ATT&CK data
         run: python scripts/download_attack_data.py
 
+      - name: Fetch mcp-agent-security-gateway mappings
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: poojakira/mcp-agent-security-gateway
+          ref: ff2072a4608cd524b51ff15da849ef38efd9a05d
+          path: consumers/mcp-agent-security-gateway
+          persist-credentials: false
+
+      - name: Fetch hf-model-provenance-scanner mappings
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: poojakira/hf-model-provenance-scanner
+          ref: f7f29fdda590d589efe91e25ae9a6112e07c62f3
+          path: consumers/hf-model-provenance-scanner
+          persist-credentials: false
+
+      - name: Fetch attack-detection-engine mappings
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: poojakira/attack-detection-engine
+          ref: b6abda999dbfdfc2777f817ea4b3046f0516cf7f
+          path: consumers/attack-detection-engine
+          persist-credentials: false
+
       - name: Run tests with coverage
+        env:
+          ATTACK_V19_CONSUMERS_DIR: ${{ github.workspace }}/consumers
         run: |
           pytest tests/ \
             --cov=attack_core \
@@ -136,7 +162,7 @@ jobs:
             -c pyproject.toml \
             --severity-level medium \
             --confidence-level medium \
-            -f json -o bandit-report.json || true
+            -f json -o bandit-report.json
           bandit -r attack_core/ attack_v19_core/ \
             -c pyproject.toml \
             --severity-level high \
