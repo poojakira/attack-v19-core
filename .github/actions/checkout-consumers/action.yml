@@ -1,0 +1,26 @@
+name: Provision mapping sources
+description: Checkout all three pinned downstream consumers without credentials.
+runs:
+  using: composite
+  steps:
+    - name: Fetch mcp-agent-security-gateway mappings
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        repository: poojakira/mcp-agent-security-gateway
+        ref: c87053dcc22a0d9d070746e464502a9fb19d30eb
+        path: consumers/mcp-agent-security-gateway
+        persist-credentials: false
+    - name: Fetch hf-model-provenance-scanner mappings
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        repository: poojakira/hf-model-provenance-scanner
+        ref: 05b7b310b57db1e2ad213e02575eed9b52c4b081
+        path: consumers/hf-model-provenance-scanner
+        persist-credentials: false
+    - name: Fetch attack-detection-engine mappings
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        repository: poojakira/attack-detection-engine
+        ref: b6abda999dbfdfc2777f817ea4b3046f0516cf7f
+        path: consumers/attack-detection-engine
+        persist-credentials: false

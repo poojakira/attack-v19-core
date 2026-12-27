@@ -32,9 +32,12 @@ jobs:
         run: python -m pip install -e ".[dev]"
       - name: Provision pinned ATT&CK v19.2 data
         run: python scripts/download_attack_data.py
-      - name: Unit and integration tests
-        run: python -m pytest -q
       - name: Static quality gate
         run: python -m pip install ruff==0.8.4 && python -m ruff check .
       - name: Build/release smoke check
         run: python -m build
+      - uses: ./.github/actions/checkout-consumers
+      - name: Unit and mandatory integration tests
+        env:
+          ATTACK_V19_CONSUMERS_DIR: ${{ github.workspace }}/consumers
+        run: python -m pytest tests/ -q
