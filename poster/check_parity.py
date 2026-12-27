@@ -18,7 +18,9 @@ def content(folder: Path) -> str:
         rendered = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
         image = fitz.Pixmap(str(folder / "poster.png"))
         if (image.width, image.height, image.samples) != (
-            rendered.width, rendered.height, rendered.samples
+            rendered.width,
+            rendered.height,
+            rendered.samples,
         ):
             raise SystemExit("PNG differs from the raster of the committed PDF")
         text = "".join(page.get_text().split())
@@ -35,7 +37,9 @@ def main() -> None:
         target.mkdir()
         for item in source.glob("*.md"):
             shutil.copyfile(item, target / item.name)
-        subprocess.run([sys.executable, str(source / "render_poster.py"), temp], check=True)
+        subprocess.run(
+            [sys.executable, str(source / "render_poster.py"), temp], check=True
+        )
         if committed != content(target):
             raise SystemExit("Committed PDF text differs from rendered evidence")
     print("Poster image matches PDF and PDF text matches rendered source")
