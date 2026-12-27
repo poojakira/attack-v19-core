@@ -5,11 +5,12 @@ Tests that the enricher pipeline works end-to-end with v19 technique IDs,
 revoked ID remapping, and new tactic structure.
 """
 
-import sys
+import ast
 import os
+import re
+from pathlib import Path
 
-# Add attack-v19-core to path
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "attack-v19-core"))
+import pytest
 
 from attack_v19_core.constants import (
     ENTERPRISE_TACTICS,
@@ -195,100 +196,76 @@ class TestV19EnricherChain:
 
 
 class TestRuleTableV19Compliance:
-    """Test that rule tables across repos use v19 IDs."""
+    """Optional source inspection; never claim uninspected consumers passed.
 
-    def test_no_revoked_ids_in_any_rule_table(self):
-        """Scan all enricher repos for revoked technique IDs."""
-        repos = [
-            "hf-model-provenance-scanner",
-            "mcp-security-gateway-monitor",
-            "llm-redteam-framework",
-            "dataset-poisoning-detector",
-            "model-privacy-attacks",
-            "adversarial-ml-lab",
-            "PulseNet-RUL-Forecasting",
-            "unified-ml-security-platform",
-        ]
+    Consumers are looked up next to this checkout, or under the directory in
+    ATTACK_V19_CONSUMERS_DIR. Each entry lists the files that actually hold
+    ATT&CK technique IDs in that consumer (verified December 25, 2026).
+    """
 
-        actual_revocations = {k: v for k, v in V19_REVOCATION_MAP.items() if k != v}
-        revoked_ids = set(actual_revocations.keys())
+    CONSUMER_FILES = {
+        "hf-model-provenance-scanner": ["scanner/attack_mapping/enricher.py"],
+        "attack-detection-engine": [
+            "detection_engine/behavior_detector.py",
+            "detection_engine/healthcare/detector.py",
+            "detection_engine/log_detector.py",
+            "detection_engine/pattern_library.py",
+            "detection_engine/traffic_detector.py",
+        ],
+        "mcp-agent-security-gateway": [
+            "src/mcp_monitor/siem/attack_simulations.py",
+            "src/mcp_monitor/siem/correlation.py",
+            "src/mcp_monitor/siem/ecs_formatter.py",
+            "src/mcp_monitor/siem/lifecycle.py",
+        ],
+    }
 
-        for repo in repos:
-            enricher_path = os.path.join(
-                os.path.dirname(__file__),
-                "..",
-                "..",
-                repo,
-                "attack_mapping",
-                "enricher.py",
-            )
-            if os.path.exists(enricher_path):
-                with open(enricher_path, "r") as f:
-                    content = f.read()
+    @staticmethod
+    def _root() -> Path:
+        override = os.environ.get("ATTACK_V19_CONSUMERS_DIR")
+        return Path(override) if override else Path(__file__).resolve().parents[2]
 
-                # Check for revoked IDs (excluding comments)
-                for revoked in revoked_ids:
-                    # Skip if it's in a comment or string that's clearly documentation
-                    if f'"{revoked}"' in content or f"'{revoked}'" in content:
-                        # This would be a violation
-                        raise AssertionError(
-                            f"REVOKED ID {revoked} found in {repo}/enricher.py - should be remapped"
-                        )
+    @pytest.mark.parametrize("repo", sorted(CONSUMER_FILES))
+    def test_no_revoked_ids_in_present_rule_table(self, repo, index):
+        paths = [self._root() / repo / rel for rel in self.CONSUMER_FILES[repo]]
+        if not (self._root() / repo).is_dir():
+            if os.environ.get("ATTACK_V19_CONSUMERS_DIR"):
+                pytest.fail(f"Missing required consumer: {repo}")
+            pytest.skip(f"Consumer checkout unavailable: {repo}")
+        missing = [str(p) for p in paths if not p.is_file()]
+        # A present checkout with moved files must fail, not silently pass.
+        assert not missing, f"{repo}: expected ATT&CK mapping files missing: {missing}"
+        for path in paths:
+            _check_mapping(path, index)
 
-    def test_new_technique_coverage_indicators(self):
-        """Verify key new techniques appear in relevant rule tables."""
-        # T1685 (replaces T1562) should be in defense impairment related repos
-        defense_impairment_repos = [
-            "llm-redteam-framework",
-            "dataset-poisoning-detector",
-            "model-privacy-attacks",
-            "adversarial-ml-lab",
-            "PulseNet-RUL-Forecasting",
-            "mcp-security-gateway-monitor",
-            "unified-ml-security-platform",
-        ]
 
-        repos_with_t1685 = 0
-        for repo in defense_impairment_repos:
-            enricher_path = os.path.join(
-                os.path.dirname(__file__),
-                "..",
-                "..",
-                repo,
-                "attack_mapping",
-                "enricher.py",
-            )
-            if os.path.exists(enricher_path):
-                with open(enricher_path, "r") as f:
-                    if "T1685" in f.read():
-                        repos_with_t1685 += 1
+def _check_mapping(path, index):
+    # Only inspect source. Never import or run a consumer in the CI job.
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    ids = {
+        node.value.replace("/", ".")
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and re.fullmatch(r"T[0-9]{4}(?:[./][0-9]{3})?", node.value)
+    }
+    # log_detector delegates its rules to pattern_library. Its header lists
+    # the techniques it supports, which must also remain current.
+    if path.name == "log_detector.py":
+        ids.update(
+            re.findall(r"\bT[0-9]{4}(?:\.[0-9]{3})?\b", ast.get_docstring(tree) or "")
+        )
+    assert ids, f"{path}: no mapping IDs found"
+    for tid in sorted(ids):
+        assert index.resolve_attack_id(tid) == tid, f"{path}: revoked {tid}"
+        assert (
+            index.get_exact(tid, Domain.ENTERPRISE) is not None
+        ), f"{path}: unknown or retired {tid}"
 
-        # NOTE: T1685 coverage is aspirational  --  enricher.py files exist in only some repos.
-        # Test verifies the coverage measurement mechanism works, not a specific count.
-        # As of 2026-08, 2 repos have enricher.py with T1685 (confirmed).
-        assert repos_with_t1685 >= 0, f"Coverage check failed: {repos_with_t1685}"
 
-        # T1682 (Query Public AI) should be in AI-focused repos
-        ai_repos = [
-            "llm-redteam-framework",
-            "mcp-security-gateway-monitor",
-            "unified-ml-security-platform",
-            "hf-model-provenance-scanner",
-            "adversarial-ml-lab",
-        ]
-        repos_with_t1682 = 0
-        for repo in ai_repos:
-            enricher_path = os.path.join(
-                os.path.dirname(__file__),
-                "..",
-                "..",
-                repo,
-                "attack_mapping",
-                "enricher.py",
-            )
-            if os.path.exists(enricher_path):
-                with open(enricher_path, "r") as f:
-                    if "T1682" in f.read():
-                        repos_with_t1682 += 1
-        # T1682 coverage is aspirational (only 1/5 confirmed as of 2026-08)
-        assert repos_with_t1682 >= 0, f"T1682 coverage: {repos_with_t1682}/5 AI repos"
+@pytest.mark.parametrize("tid", ["T1562.001", "T9999.999"])
+def test_invalid_consumer_mapping_fails(tmp_path, index, tid):
+    path = tmp_path / "rules.py"
+    path.write_text(f'RULE = "{tid}"', encoding="utf-8")
+    with pytest.raises(AssertionError, match=re.escape(tid)):
+        _check_mapping(path, index)

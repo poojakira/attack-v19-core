@@ -1,19 +1,13 @@
 """
-Loads all three ATT&CK STIX bundles from local disk or TAXII server.
+Loads all three ATT&CK STIX bundles from the local cache.
 Returns fully-typed model instances.
 """
 
-import hashlib
 import os
 from pathlib import Path
 from typing import Dict, List
-from ._distutils_compat import ensure_distutils_version
-
-ensure_distutils_version()
-
-from mitreattack.stix20 import MitreAttackData  # noqa: E402
-from .download import BUNDLES  # noqa: E402
-from .models import (  # noqa: E402
+from attack_v19_core._bundle import Bundle
+from .models import (
     Domain,
     Tactic,
     Technique,
@@ -25,14 +19,6 @@ from .models import (  # noqa: E402
 )
 
 _DEFAULT_STIX_DIR = Path.home() / "attack_data"
-
-
-def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 class ATTACKLoader:
@@ -48,7 +34,7 @@ class ATTACKLoader:
             else Path(os.environ.get("ATTACK_DATA_DIR", _DEFAULT_STIX_DIR))
         ).expanduser()
         self.verify_integrity = verify_integrity
-        self._raw: Dict[str, MitreAttackData] = {}
+        self._raw: Dict[str, Bundle] = {}
         self._load_all()
 
     def _load_all(self):
@@ -73,16 +59,7 @@ class ATTACKLoader:
             if not path.exists():
                 missing.append(filename)
                 continue
-            if self.verify_integrity:
-                expected = BUNDLES[filename]["sha256"]
-                actual = _sha256_file(path)
-                if actual != expected:
-                    raise RuntimeError(
-                        f"ATT&CK bundle integrity check failed for {filename}: "
-                        f"expected {expected}, got {actual}. Re-download with "
-                        "'python -m attack_v19_core.download --force'."
-                    )
-            self._raw[domain_key] = MitreAttackData(str(path))
+            self._raw[domain_key] = Bundle(path, verify=self.verify_integrity)
         if missing:
             raise FileNotFoundError(
                 "Missing STIX bundle(s) in "
@@ -94,7 +71,7 @@ class ATTACKLoader:
     def get_tactics(self, domain: Domain) -> List[Tactic]:
         src = self._raw[domain.value]
         results = []
-        for t in src.get_tactics(remove_revoked_deprecated=True):
+        for t in src.select("x-mitre-tactic"):
             ext = t.get("external_references", [{}])[0]
             results.append(
                 Tactic(
@@ -111,7 +88,7 @@ class ATTACKLoader:
     def get_techniques(self, domain: Domain) -> List[Technique]:
         src = self._raw[domain.value]
         results = []
-        for t in src.get_techniques(remove_revoked_deprecated=True):
+        for t in src.select("attack-pattern"):
             if t.get("x_mitre_is_subtechnique"):
                 continue
             ext = t.get("external_references", [{}])[0]
@@ -137,7 +114,7 @@ class ATTACKLoader:
     def get_subtechniques(self, domain: Domain) -> List[SubTechnique]:
         src = self._raw[domain.value]
         results = []
-        for t in src.get_techniques(remove_revoked_deprecated=True):
+        for t in src.select("attack-pattern"):
             if not t.get("x_mitre_is_subtechnique"):
                 continue
             ext = t.get("external_references", [{}])[0]
@@ -166,7 +143,7 @@ class ATTACKLoader:
     def get_groups(self, domain: Domain) -> List[Group]:
         src = self._raw[domain.value]
         results = []
-        for g in src.get_groups(remove_revoked_deprecated=True):
+        for g in src.select("intrusion-set"):
             ext = g.get("external_references", [{}])[0]
             techniques = []
             for ref in g.get("object_refs", []):
@@ -200,7 +177,7 @@ class ATTACKLoader:
     def get_software(self, domain: Domain) -> List[Software]:
         src = self._raw[domain.value]
         results = []
-        for s in src.get_software(remove_revoked_deprecated=True):
+        for s in src.select("tool", "malware"):
             ext = s.get("external_references", [{}])[0]
             techniques = []
             for ref in s.get("object_refs", []):
@@ -227,7 +204,7 @@ class ATTACKLoader:
     def get_mitigations(self, domain: Domain) -> List[Mitigation]:
         src = self._raw[domain.value]
         results = []
-        for m in src.get_mitigations(remove_revoked_deprecated=True):
+        for m in src.select("course-of-action"):
             ext = m.get("external_references", [{}])[0]
             techniques = []
             for ref in m.get("object_refs", []):
@@ -254,7 +231,7 @@ class ATTACKLoader:
         results = []
         # NOTE: v19 STIX data marks all x-mitre-data-source objects as revoked/deprecated.
         # Passing remove_revoked_deprecated=True returns empty list. Use False to get them.
-        for ds in src.get_datasources(remove_revoked_deprecated=False):
+        for ds in src.select("x-mitre-data-source", include_retired=True):
             ext = ds.get("external_references", [{}])[0]
             components = ds.get("x_mitre_data_components", [])
             techniques = []

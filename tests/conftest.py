@@ -9,8 +9,7 @@ from attack_v19_core.index import ATTACKIndex
 def loader():
     """Session-scoped ATTACKLoader.
 
-    Building the loader re-parses ~60MB of STIX via mitreattack-python
-    (~20s), so it is constructed once per test session and shared across
+    Building the loader re-parses ~60MB of STIX, so it is constructed once per test session and shared across
     all tests that only need read access to loaded data.
     """
     return ATTACKLoader()

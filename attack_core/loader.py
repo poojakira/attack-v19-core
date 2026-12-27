@@ -4,13 +4,8 @@ import os
 from pathlib import Path
 from typing import Any, Dict, List, cast
 
-from ._distutils_compat import ensure_distutils_version
-
-ensure_distutils_version()
-
-from mitreattack.stix20 import MitreAttackData  # noqa: E402
-
-from .models import (  # noqa: E402
+from attack_v19_core._bundle import Bundle
+from .models import (
     DataSource,
     Domain,
     Group,
@@ -21,11 +16,9 @@ from .models import (  # noqa: E402
     Technique,
 )
 
-_RAW_CACHE: Dict[Path, Dict[str, MitreAttackData]] = {}
-
 
 def _stix_object(value: object) -> Any:
-    """Confine the untyped mitreattack-python STIX interface to this boundary."""
+    """Compatibility boundary for untyped STIX fields."""
     return cast(Any, value)
 
 
@@ -36,14 +29,10 @@ def _default_stix_dir() -> Path:
 class ATTACKLoader:
     def __init__(self, stix_dir: Path | None = None):
         self.stix_dir = (stix_dir or _default_stix_dir()).expanduser().resolve()
-        self._raw: Dict[str, MitreAttackData] = {}
+        self._raw: Dict[str, Bundle] = {}
         self._load_all()
 
     def _load_all(self):
-        if self.stix_dir in _RAW_CACHE:
-            self._raw = _RAW_CACHE[self.stix_dir]
-            return
-
         for domain_key, filename in [
             ("enterprise", "enterprise-attack.json"),
             ("mobile", "mobile-attack.json"),
@@ -56,13 +45,12 @@ class ATTACKLoader:
                     "Run: python scripts/download_attack_data.py "
                     "or set ATTACK_DATA_DIR to a directory containing the bundles."
                 )
-            self._raw[domain_key] = MitreAttackData(str(path))
-        _RAW_CACHE[self.stix_dir] = self._raw
+            self._raw[domain_key] = Bundle(path)
 
     def get_tactics(self, domain: Domain) -> List[Tactic]:
         src = self._raw[domain.value]
         results = []
-        for raw_tactic in src.get_tactics(remove_revoked_deprecated=True):
+        for raw_tactic in src.select("x-mitre-tactic"):
             t = _stix_object(raw_tactic)
             ext = t.get("external_references", [{}])[0]
             results.append(
@@ -80,7 +68,7 @@ class ATTACKLoader:
     def get_techniques(self, domain: Domain) -> List[Technique]:
         src = self._raw[domain.value]
         results = []
-        for raw_technique in src.get_techniques(remove_revoked_deprecated=True):
+        for raw_technique in src.select("attack-pattern"):
             t = _stix_object(raw_technique)
             if t.get("x_mitre_is_subtechnique"):
                 continue
@@ -107,7 +95,7 @@ class ATTACKLoader:
     def get_subtechniques(self, domain: Domain) -> List[SubTechnique]:
         src = self._raw[domain.value]
         results = []
-        for raw_subtechnique in src.get_techniques(remove_revoked_deprecated=True):
+        for raw_subtechnique in src.select("attack-pattern"):
             t = _stix_object(raw_subtechnique)
             if not t.get("x_mitre_is_subtechnique"):
                 continue
@@ -137,7 +125,7 @@ class ATTACKLoader:
     def get_groups(self, domain: Domain) -> List[Group]:
         src = self._raw[domain.value]
         results = []
-        for raw_group in src.get_groups(remove_revoked_deprecated=True):
+        for raw_group in src.select("intrusion-set"):
             g = _stix_object(raw_group)
             ext = g.get("external_references", [{}])[0]
             techniques = []
@@ -172,7 +160,7 @@ class ATTACKLoader:
     def get_software(self, domain: Domain) -> List[Software]:
         src = self._raw[domain.value]
         results = []
-        for raw_software in src.get_software(remove_revoked_deprecated=True):
+        for raw_software in src.select("tool", "malware"):
             s = _stix_object(raw_software)
             ext = s.get("external_references", [{}])[0]
             techniques = []
@@ -200,7 +188,7 @@ class ATTACKLoader:
     def get_mitigations(self, domain: Domain) -> List[Mitigation]:
         src = self._raw[domain.value]
         results = []
-        for raw_mitigation in src.get_mitigations(remove_revoked_deprecated=True):
+        for raw_mitigation in src.select("course-of-action"):
             m = _stix_object(raw_mitigation)
             ext = m.get("external_references", [{}])[0]
             techniques = []
@@ -226,7 +214,7 @@ class ATTACKLoader:
     def get_data_sources(self, domain: Domain) -> List[DataSource]:
         src = self._raw[domain.value]
         results = []
-        for raw_component in src.get_objects_by_type("x-mitre-data-component"):
+        for raw_component in src.select("x-mitre-data-component", include_retired=True):
             component = _stix_object(raw_component)
             if component.get("revoked") or component.get("x_mitre_deprecated"):
                 continue
