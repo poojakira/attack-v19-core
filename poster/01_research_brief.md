@@ -26,7 +26,7 @@ A typed ATT&CK v19 data layer that normalizes findings across version churn by r
 4. Build in-memory indexes for ID, tactic, platform, and keyword lookup.
 5. Regression-test migration and data-loader behavior across supported Python versions.
 
-## Current Verified Evidence
+## Evidence at Poster Snapshot
 
 The cited September 30 Python 3.12 CI snapshot reports:
 
