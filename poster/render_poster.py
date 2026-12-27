@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import html
+import os
 import re
 import shutil
 import subprocess
@@ -72,10 +73,17 @@ subtitle = clean(sec("Subtitle"))
 contribution = clean(
     sec("One-Sentence Contribution", "Contribution", "Research Contribution")
 )
-methods = items(sec("Method", "Methodology"))[:6]
+method_block = sec("Method", "Methodology")
+methods = items(method_block)[:6]
+if not methods:
+    methods = [
+        clean(re.sub(r"^\s*\d+\s+", "", part))
+        for part in re.split(r"\s*(?:->|→)\s*", method_block)
+        if re.match(r"^\s*\d+\s+", part)
+    ][:6]
 evidence = items(
     sec(
-        "Current Verified Evidence",
+        "Evidence at Poster Snapshot",
         "Verified Evidence",
         "Evidence at Poster Snapshot + Claim Ledger",
     )
@@ -95,6 +103,19 @@ repository = (
     clean(sec("Repository"))
     or f"github.com/poojakira/{repo.name.replace('_readonly_','')}"
 )
+
+# The poster retains its primary historical snapshot; later checkpoints stay separate.
+poster_metrics = metrics_text.split("## Later CI checkpoint", 1)[0]
+snapshot = re.search(r"\b[0-9a-f]{40}\b", poster_metrics)
+if snapshot:
+    repro += "\nPoster evidence snapshot: " + snapshot.group(0)
+else:
+    short_snapshot = re.search(r"source snapshot\s+([0-9a-f]{7,40})", poster_metrics)
+    if short_snapshot:
+        repro += "\nHistorical poster evidence snapshot: " + short_snapshot.group(1)
+run_match = re.search(r"actions/runs/([0-9]{8,})", poster_metrics)
+if run_match:
+    repro += "\nPoster evidence CI run: " + run_match.group(1)
 
 metrics = []
 headline_match = re.search(
@@ -226,6 +247,9 @@ html, body { margin:0; width:36in; height:48in; font-family:"Segoe UI",Arial,san
 .flow-index { position:absolute; left:.25in; top:.25in; width:.46in; height:.46in; border-radius:50%; background:#29b7cc; color:#061c2c; display:flex; align-items:center; justify-content:center; font-size:21pt; font-weight:900; }
 .flow-node::after { content:"→"; position:absolute; right:-.30in; top:50%; transform:translateY(-50%); color:#65d5e8; font-size:38pt; font-weight:900; z-index:4; }
 .flow-node:nth-child(2n)::after { content:"↓"; right:50%; top:auto; bottom:-.34in; transform:translateX(50%); }
+.flow-node:nth-child(3) { grid-row:2; grid-column:2; }
+.flow-node:nth-child(3)::after { content:"←"; right:auto; left:-.30in; }
+.flow-node:nth-child(4) { grid-row:2; grid-column:1; }
 .flow-node:last-child::after { content:""; }
 
 .middle { height:13.5in; padding:.48in 1.05in; display:grid; grid-template-columns:1.35fr .9fr; gap:.38in; background:#eef3f7; }
@@ -279,10 +303,10 @@ doc = (
     + css
     + '</style></head><body><div class="poster">'
 )
-doc += f'<section class="hero"><div><div class="kicker">Security Engineering Research Poster</div><h1 class="{title_class(title)}">{esc(title)}</h1><div class="subtitle">{esc(subtitle)}</div><div class="repo">{esc(repository)}</div></div><div class="hero-side"><div class="label">Evidence posture</div><div class="value">Verified, scoped, reproducible</div><div class="note">Claims are constrained to the repository evidence snapshot and stated limitations.</div></div></section>'
+doc += f'<section class="hero"><div><div class="kicker">Security Engineering Research Poster</div><h1 class="{title_class(title)}">{esc(title)}</h1><div class="subtitle">{esc(subtitle)}</div><div class="repo">{esc(repository)}</div></div><div class="hero-side"><div class="label">Evidence posture</div><div class="value">Historical snapshot</div><div class="note">30 September 2026 · Python 3.12 CI. See the snapshot commit and run below.</div></div></section>'
 doc += '<section class="metrics">' + metric_cards + "</section>"
 doc += (
-    '<section class="arch"><div class="section-kicker">System view</div><h2>Architecture and Threat-Control Flow</h2><div class="arch-grid"><div class="boundary"><div class="boundary-title">Trust Boundary</div><div class="boundary-lanes"><div class="lane"><strong>Input surface</strong><p>Data, models, requests, policies, or artifacts entering the tested path.</p></div><div class="lane"><strong>Control surface</strong><p>Repository-specific validation, analysis, and fail-closed checks.</p></div><div class="lane"><strong>Evidence surface</strong><p>Findings, metrics, tests, logs, or reproducible artifacts.</p></div></div><div class="boundary-note">This diagram describes the tested repository path, not a universal deployment guarantee.</div></div><div class="flow">'
+    '<section class="arch"><div class="section-kicker">System view</div><h2>ATT&amp;CK data validation and mapping workflow</h2><div class="arch-grid"><div class="boundary"><div class="boundary-title">Validation scope</div><div class="boundary-lanes"><div class="lane"><strong>Input surface</strong><p>ATT&amp;CK STIX data and technique IDs supplied by consumers.</p></div><div class="lane"><strong>Control surface</strong><p>Verify data hashes and resolve mapped IDs before lookup.</p></div><div class="lane"><strong>Evidence surface</strong><p>Normalized IDs, lookup results and migration test evidence.</p></div></div><div class="boundary-note">This is a conceptual workflow. Mapping alone cannot confirm an incident.</div></div><div class="flow">'
     + flow_nodes
     + "</div></div></section>"
 )
@@ -318,11 +342,31 @@ browsers = [
     Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"),
     Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
 ]
-browser = next((p for p in browsers if p.exists()), None)
+browser_env = os.environ.get("POSTER_BROWSER")
+browser = Path(browser_env) if browser_env else None
+if browser is None:
+    browser = next(
+        (
+            Path(candidate)
+            for name in (
+                "google-chrome",
+                "chromium",
+                "chromium-browser",
+                "microsoft-edge",
+            )
+            if (candidate := shutil.which(name))
+        ),
+        None,
+    )
+if browser is None:
+    browser = next((p for p in browsers if p.exists()), None)
 if browser is None:
     raise SystemExit("browser not found")
 pdf = poster / "poster_36x48.pdf"
 png = poster / "poster.png"
+# A browser can exit successfully without writing output. Do not reuse an old PDF.
+rendered = poster / "_poster_fresh.pdf"
+rendered.unlink(missing_ok=True)
 profile = poster / "_poster_profile"
 shutil.rmtree(profile, ignore_errors=True)
 subprocess.run(
@@ -330,12 +374,14 @@ subprocess.run(
         str(browser),
         "--headless=new",
         "--disable-gpu",
+        "--no-sandbox",
         f"--user-data-dir={profile}",
         "--no-pdf-header-footer",
-        f"--print-to-pdf={pdf}",
+        f"--print-to-pdf={rendered}",
         html_path.resolve().as_uri(),
     ],
     check=True,
+    timeout=150,
     stdout=subprocess.DEVNULL,
     stderr=subprocess.DEVNULL,
 )
@@ -343,7 +389,7 @@ try:
     import fitz
 except ImportError as exc:
     raise SystemExit(f"PyMuPDF required: {exc}") from exc
-d = fitz.open(pdf)
+d = fitz.open(rendered)
 if len(d) != 1:
     raise SystemExit(f"poster must be one page, got {len(d)}")
 page = d[0]
@@ -352,6 +398,7 @@ scale = target_w / page.rect.width
 pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
 pix.save(png)
 d.close()
+rendered.replace(pdf)
 html_path.unlink(missing_ok=True)
 shutil.rmtree(profile, ignore_errors=True)
 if repo.name == "mcp-agent-security-gateway":

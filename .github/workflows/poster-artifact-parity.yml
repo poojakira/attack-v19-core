@@ -1,0 +1,25 @@
+name: Poster Artifact Parity
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'poster/**'
+      - '.github/workflows/poster-artifact-parity.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Compare committed pixels and freshly rendered text
+        run: |
+          python -m pip install --disable-pip-version-check PyMuPDF==1.26.6
+          python poster/check_parity.py
