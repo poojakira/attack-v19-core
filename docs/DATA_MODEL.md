@@ -2,7 +2,7 @@
 
 This document describes the internal data model used by `attack-v19-core` to
 represent MITRE ATT&CK v19 knowledge base objects. All models are defined as
-Pydantic v2 `BaseModel` subclasses in `attack_core/models.py`.
+Pydantic v2 `BaseModel` subclasses in `attack_v19_core/models.py`.
 
 ---
 
@@ -12,7 +12,7 @@ ATT&CK v19 organizes adversary behavior into a hierarchy:
 
 ```
 Domain (Enterprise | Mobile | ICS)
-  └── Tactic (14-15 per domain)
+  └── Tactic (15 Enterprise, 12 Mobile, 12 ICS)
         └── Technique (parent-level, e.g. T1059)
               └── Sub-technique (e.g. T1059.001)
 ```
@@ -137,7 +137,7 @@ Represents a tactical objective (kill chain phase).
 
 | Field         | Type           | Description                                |
 |---------------|----------------|--------------------------------------------|
-| `stix_id`     | `str`          | STIX 2.0 identifier                        |
+| `stix_id`     | `str`          | STIX object identifier                        |
 | `attack_id`   | `str`          | ATT&CK ID (e.g. `TA0001`)                  |
 | `name`        | `str`          | Human-readable name                        |
 | `description` | `str`          | Tactic description                         |
@@ -153,7 +153,7 @@ Parent-level technique (e.g. T1059 "Command and Scripting Interpreter").
 
 | Field            | Type              | Description                           |
 |------------------|-------------------|---------------------------------------|
-| `stix_id`        | `str`             | STIX 2.0 identifier                   |
+| `stix_id`        | `str`             | STIX object identifier                   |
 | `attack_id`      | `str`             | ATT&CK ID (e.g. `T1059`)              |
 | `name`           | `str`             | Technique name                         |
 | `description`    | `str`             | Full description text                  |
@@ -205,7 +205,7 @@ T1059 (parent)
 
 - Parent ID derived by splitting `attack_id` on `.`
 - `ATTACKIndex.get_subtechniques_of("T1059")` returns all children
-- Sub-techniques inherit the parent's tactic mapping
+- Sub-techniques carry their own kill chain phases from the bundle
 
 ### Platform Filtering
 
@@ -243,8 +243,7 @@ field (e.g. `"Process: Process Creation"`).
 
 ## Revocation and ID Resolution
 
-ATT&CK v19 revoked 22 techniques (29 total remaps) and remapped them to new IDs. The library
-handles this transparently via `V19_REVOCATION_MAP`:
+The library combines 22 release revocations and seven legacy aliases in `V19_REVOCATION_MAP`. The flag `was_revoked` covers both categories.
 
 ```python
 # Example revocation chain
@@ -265,16 +264,16 @@ A portable, self-contained mapping that links a detection finding to ATT&CK:
 
 ```python
 ATTACKMapping(
-    tactic_id="TA0005",
-    tactic_name="Stealth",
+    tactic_id="TA0112",
+    tactic_name="Defense Impairment",
     technique_id="T1685",
     technique_name="Disable or Modify Tools",
     subtechnique_id="T1685.002",
     subtechnique_name="Disable or Modify Cloud Log",
     domain=Domain.ENTERPRISE,
     confidence=0.85,
-    data_sources=["Cloud Service: Cloud Service Modification"],
-    platforms=["AWS", "Azure", "GCP"],
+    data_sources=[],
+    platforms=["IaaS", "SaaS", "Identity Provider", "Office Suite"],
     was_revoked=True,  # input was T1562.008
     source_technique_id="T1562.008",
     resolved_technique_id="T1685.002",
@@ -285,7 +284,7 @@ ATTACKMapping(
 
 ## Index Architecture
 
-`ATTACKIndex` builds five O(1) lookup dictionaries at construction time:
+The following dictionaries support indexed retrieval. Separate dictionaries track tactics and phase names.
 
 | Index                       | Key                       | Value                 |
 |-----------------------------|---------------------------|-----------------------|
@@ -295,9 +294,7 @@ ATTACKMapping(
 | `_by_platform`              | `platform` (lowercase)    | `List[attack_id]`     |
 | `_subtechniques_by_parent`  | `(Domain, parent_id)`     | `List[attack_id]`     |
 
-Construction cost: one pass over all tactics, techniques, and sub-techniques
-per domain (3 domains × ~700 objects ≈ 2100 iterations). After construction,
-all lookups are dictionary access — O(1).
+ID queries use dictionary lookups. Platform and tactic queries build lists proportional to the matches. Keyword search scans the loaded entries.
 
 ---
 
@@ -307,7 +304,7 @@ all lookups are dictionary access — O(1).
 STIX JSON Bundles (enterprise-attack.json, mobile-attack.json, ics-attack.json)
         │
         ▼
-  ATTACKLoader._load_all()          ← parses via mitreattack-python
+  ATTACKLoader._load_all()          ← verifies and parses bytes via _bundle.Bundle
         │
         ▼
   ATTACKLoader.get_techniques()     ← returns List[Technique]
@@ -315,7 +312,7 @@ STIX JSON Bundles (enterprise-attack.json, mobile-attack.json, ics-attack.json)
   ATTACKLoader.get_tactics()        ← returns List[Tactic]
         │
         ▼
-  ATTACKIndex(loader)               ← builds O(1) lookup indexes
+  ATTACKIndex(loader)               ← builds lookup indexes
         │
         ▼
   ATTACKMappingBuilder(index)       ← produces ATTACKMapping objects
@@ -324,9 +321,9 @@ STIX JSON Bundles (enterprise-attack.json, mobile-attack.json, ics-attack.json)
 
 ---
 
-## Version Guarantees
+## Version scope
 
-- Models track ATT&CK v19 (April 2026 release)
-- `V19_REVOCATION_MAP` is exhaustive for v18→v19 transitions
+- The downloader and loader expect the pinned ATT&CK v19.2 bundles.
+- Review remap semantics and data hashes before changing versions.
 - Technique/tactic counts are asserted in tests
-- The library will bump major version for ATT&CK v20 breaking changes
+- Later major versions require independent compatibility tests.

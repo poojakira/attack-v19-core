@@ -21,8 +21,10 @@ jobs:
         run: python -m pip install -e ".[dev]"
       - name: Download pinned MITRE ATT&CK v19.2 bundles
         run: python -m attack_v19_core.download --data-dir validation/upstream --force
+      - uses: ./.github/actions/checkout-consumers
       - name: Validate official v19 facts and mappings
         env:
+          ATTACK_V19_CONSUMERS_DIR: ${{ github.workspace }}/consumers
           ATTACK_DATA_DIR: ${{ github.workspace }}/validation/upstream
         run: |
           python -m pytest tests/test_official_validation.py tests/test_integration_v19_chain.py -q

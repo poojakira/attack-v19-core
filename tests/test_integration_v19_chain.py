@@ -269,3 +269,14 @@ def test_invalid_consumer_mapping_fails(tmp_path, index, tid):
     path.write_text(f'RULE = "{tid}"', encoding="utf-8")
     with pytest.raises(AssertionError, match=re.escape(tid)):
         _check_mapping(path, index)
+
+
+def test_mandatory_mapping_check_rejects_absent_checkout(tmp_path, monkeypatch):
+    monkeypatch.setenv("ATTACK_V19_CONSUMERS_DIR", str(tmp_path))
+    check = TestRuleTableV19Compliance()
+    for repo in check.CONSUMER_FILES:
+        with pytest.raises(pytest.fail.Exception, match="Missing required consumer"):
+            check.test_no_revoked_ids_in_present_rule_table(repo, None)
+        (tmp_path / repo).mkdir()
+        with pytest.raises(AssertionError, match="mapping files missing"):
+            check.test_no_revoked_ids_in_present_rule_table(repo, None)

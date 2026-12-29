@@ -1,63 +1,46 @@
 # Product Brief: ATT&CK v19 Core
 
-*Reviewed December 25, 2026 against `main` (`471072a`). Supporting library. Not published on PyPI.*
+**Security tool developers need stable identifiers when ATT&CK changes.** Check the data version and each consumer's mappings before approving an upgrade. A valid technique ID says nothing about whether a detector caught an attack.
 
-## What it is
+## What changed in the integration check
 
-A Python library that loads pinned MITRE ATT&CK v19.2 STIX bundles, verifies their SHA-256 hashes, builds typed models and answers lookups: technique by ID, sub-techniques, tactics, platforms, keyword search, and remapping of IDs that v19 revoked. **It is not a detector.** It cannot tell you whether an attack happened, and the number of techniques it knows is not detection coverage.
+The previous test searched three consumers for the same nonexistent file. A skipped check left compatibility unknown. The revised test uses the [actual source list](../tests/test_integration_v19_chain.py), adds invalid-ID controls and shares the [checkout action](../.github/actions/checkout-consumers/action.yml) across CI, production and upstream validation.
 
-## Who uses it
+With the pinned sources and verified v19.2 bundles, all three mapping checks passed locally. Pointing the mandatory check at an absent root produced three failures. The invalid-ID controls rejected both a revoked ID and an unknown ID. This checks literal identifiers, including a documented detector header. It cannot test dynamically constructed IDs, deployed package versions or detector behavior.
 
-| Consumer | How | Verified December 25, 2026 |
+| Source revision inspected | What the consumer uses | What to verify separately |
 | --- | --- | --- |
-| Attack Detection Engine | Runtime dependency pinned to commit `087accf` (pyproject and requirements); CI checks out the same commit | Pinned commit is 13 commits behind `main`. This candidate replaces the STIX reader to remove a transitive image dependency. Bundle hashes are identical at both commits |
-| HF Model Provenance Scanner | Optional ATT&CK enrichment (`scanner/attack_mapping/`) | Mapping tests pass against `main`; the `[attack]` pip extra cannot resolve (library not on PyPI) |
-| MCP Agent Security Gateway | Not a Python dependency. Its SIEM modules contain ATT&CK IDs as literals | No revoked v19 IDs found in those files |
+| [Attack Detection Engine](https://github.com/poojakira/attack-detection-engine/blob/b6abda999dbfdfc2777f817ea4b3046f0516cf7f/pyproject.toml) | Runtime Git pin `087accf` | Test the installed detector before changing the pin |
+| [HF scanner](https://github.com/poojakira/hf-model-provenance-scanner/blob/05b7b310b57db1e2ad213e02575eed9b52c4b081/pyproject.toml) | Optional Git pin `330875a` | Install the attack extra, fetch verified bundles and run the scanner mapping tests |
+| [MCP gateway](https://github.com/poojakira/mcp-agent-security-gateway/blob/c87053dcc22a0d9d070746e464502a9fb19d30eb/pyproject.toml) | SIEM literals and a version-only optional dependency on 19.2.0 | Confirm a trusted distribution is available before relying on that extra |
 
-No external user is known.
+## What the index guarantees
 
-## Why downstream developers would use it
+The [downloader](../attack_v19_core/download.py) checks pinned digests and the [bundle reader](../attack_v19_core/_bundle.py) verifies the same bytes it parses by default. The loader requires Enterprise, Mobile and ICS. Failing on stale or missing data can delay a release, but avoids silently switching versions. Restrict write access to the pins and cache. The digest alone cannot authenticate a changed pin.
 
-| Need | What the library provides |
-| --- | --- |
-| Version consistency | Pinned v19.2 bundles with expected SHA-256 hashes; download refuses mismatches |
-| Stable identifiers | `resolve_attack_id` remaps 29 revoked IDs (for example `T1562` → `T1685`) |
-| Typed models | Pydantic models for techniques, tactics, mappings |
-| Lookup | 378 techniques and 540 sub-techniques in the loaded enterprise index |
-| Machine-readable output | ATT&CK Navigator layer generation |
+The [index](../attack_v19_core/index.py) resolves 22 release revocations and seven older aliases. For example, `T1562.001` resolves to `T1685`. Use `get_exact` to examine the original ID and check the domain before replacing a rule. Remapping can change the scope of a label.
 
-## Finding during this review: downstream checks always skipped
+| v19.2 domain | Parent techniques | Sub-techniques |
+| --- | ---: | ---: |
+| Enterprise | 222 | 475 |
+| Mobile | 77 | 47 |
+| ICS | 79 | 18 |
+| Across domains | 378 | 540 |
 
-`tests/test_integration_v19_chain.py::TestRuleTableV19Compliance` scans consumer repositories for revoked IDs. It looked for `<repo>/attack_mapping/enricher.py` in all three consumers. Only the HF scanner has a file there, and at a different path (`scanner/attack_mapping/enricher.py`). The test therefore skipped all three consumers every time, even when they were checked out next to the library.
+Reproduce with `ATTACKIndex(ATTACKLoader())` and call `count_techniques(domain)` and `count_subtechniques(domain)` once per `Domain`. These are reference records. Track unresolved mappings and time to review pin changes separately as proposed operational measures.
 
-This change makes three fixes:
+## Reproduce the release decision
 
-- **Real paths:** the test now lists the actual files that hold ATT&CK IDs in each consumer.
-- **Override:** an `ATTACK_V19_CONSUMERS_DIR` variable lets CI or a developer point at the consumer checkouts.
-- **Fail on moved files:** if a consumer is present but a listed file has moved, the test now fails instead of silently passing.
-
-Results:
-
-| Case | Outcome |
-| --- | --- |
-| All three consumers checked out | 3 passed |
-| Consumers absent | 3 skipped, unchanged from before |
-| Negative control: revoked `T1562.001` injected into a copy of the HF enricher | Fails |
+Use the [setup instructions](../README.md#quick-start). Place the checkouts at the exact revisions above, under their repository names in a shared directory. Set `ATTACK_V19_CONSUMERS_DIR` to that directory and run `python -m pytest tests/test_integration_v19_chain.py -q -rs`. Require all three consumers to pass. A missing checkout may skip when the variable is unset. Keep the release on hold if any required source or hosted check is missing.
 
 ## Roadmap
 
-| Item | State | Rationale |
-| --- | --- | --- |
-| Working downstream revocation check | **Shipped (this change)** | Compatibility claim now has a check that actually runs |
-| Run that check in CI by checking out consumers | Implemented in CI | The test matrix requires all three SHA-pinned source checkouts |
-| Publish to a package index, or document Git pins as the supported install | Planned (owner decision) | Unblocks the HF `[attack]` extra |
-| Bump ADE pin to `main` | Optional | Recheck compatibility and dependency constraints before updating |
-| Track later ATT&CK releases | Deferred | Requires new pins, hashes and remap review |
+Review the consumer pins before upgrading them. Require fresh dataset hashes and a remap review before adopting a later ATT&CK release. No public package-index availability is assumed.
 
-## Measures
+## Historical local snapshot from December 25, 2026
 
 | Measure | Value |
 | --- | --- |
 | Test suite | 166 passed (with consumers present), 163 passed + 3 skipped (without) |
-| Revoked IDs in consumer mapping files | 0 |
+| Revoked IDs found in inspected consumer mapping files | 0 |
 | Detection coverage | Not applicable; this is reference data |
