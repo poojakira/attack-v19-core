@@ -2,7 +2,9 @@
 
 # ATT&CK v19 Core
 
-**Versioned threat-intelligence infrastructure for security engineering.**
+**A valid mapping is not proof of a valid detection.** Before upgrading ATT&CK data, check whether downstream rules still reference active techniques.
+
+[![Three pinned consumer sources and the checks required for an upgrade](docs/consumers.svg)](docs/PRODUCT.md)
 
 Detection systems need stable, explainable technique identifiers. This Python library loads pinned MITRE ATT&CK v19.2 STIX bundles, validates their integrity, constructs typed data models and provides consistent technique lookup and remapping for downstream consumers.
 

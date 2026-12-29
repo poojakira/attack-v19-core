@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 660" role="img" aria-labelledby="title desc">
+<title id="title">ATT&amp;CK downstream checks</title><desc id="desc">Which sources must pass the mapping check?</desc>
+<rect width="560" height="660" fill="#f5f7fa"/>
+<g font-family="Arial, sans-serif" fill="#152f47">
+<text x="24" y="36" font-size="17" font-weight="700" fill="#00645b">IMPLEMENTED ARCHITECTURE   /   CORE v19.2</text>
+<text x="24" y="78" font-size="29" font-weight="700" fill="#152f47">ATT&amp;CK downstream checks</text>
+<text x="24" y="110" font-size="19" font-weight="400" fill="#152f47">Which sources must pass the mapping check?</text>
+<rect x="20" y="134" width="520" height="102" fill="white" stroke="#ccd7df"/>
+<text x="36" y="163" font-size="21" font-weight="700" fill="#00645b">Attack Detection Engine   /   b6abda9</text>
+<text x="36" y="191" font-size="19" font-weight="400" fill="#152f47">Runtime dependency at 087accf</text>
+<text x="36" y="217" font-size="19" font-weight="400" fill="#152f47">Check the detector files and rule library.</text>
+<rect x="20" y="245" width="520" height="102" fill="white" stroke="#ccd7df"/>
+<text x="36" y="274" font-size="21" font-weight="700" fill="#00645b">HF scanner   /   05b7b31</text>
+<text x="36" y="302" font-size="19" font-weight="400" fill="#152f47">Optional dependency at 330875a</text>
+<text x="36" y="328" font-size="19" font-weight="400" fill="#152f47">Check the enrichment table.</text>
+<rect x="20" y="356" width="520" height="102" fill="white" stroke="#ccd7df"/>
+<text x="36" y="385" font-size="21" font-weight="700" fill="#00645b">MCP gateway   /   c87053d</text>
+<text x="36" y="413" font-size="19" font-weight="400" fill="#152f47">Optional package version 19.2.0</text>
+<text x="36" y="439" font-size="19" font-weight="400" fill="#152f47">Check four SIEM source files.</text>
+<rect x="20" y="467" width="520" height="102" fill="white" stroke="#ccd7df"/>
+<text x="36" y="496" font-size="21" font-weight="700" fill="#00645b">Release gate   /   All three required</text>
+<text x="36" y="524" font-size="19" font-weight="400" fill="#152f47">Verify pinned bundles and Enterprise ID literals.</text>
+<text x="36" y="550" font-size="19" font-weight="400" fill="#152f47">Missing source or retired ID blocks the check.</text>
+<text x="24" y="605" font-size="18" font-weight="700" fill="#152f47">Installed consumer behavior needs separate tests.</text>
+<text x="24" y="635" font-size="17" font-weight="400" fill="#152f47">Source 37d9284   ·   checkout-consumers   ·   29 Dec 2026</text>
+</g></svg>

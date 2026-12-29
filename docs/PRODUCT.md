@@ -33,7 +33,18 @@ Reproduce with `ATTACKIndex(ATTACKLoader())` and call `count_techniques(domain)`
 
 Use the [setup instructions](../README.md#quick-start). Place the checkouts at the exact revisions above, under their repository names in a shared directory. Set `ATTACK_V19_CONSUMERS_DIR` to that directory and run `python -m pytest tests/test_integration_v19_chain.py -q -rs`. Require all three consumers to pass. A missing checkout may skip when the variable is unset. Keep the release on hold if any required source or hosted check is missing.
 
+## Release decision · check consumers before packaging
+
+The [manual publication workflow](../.github/workflows/release.yml) now requires the full test suite with the [three pinned sources](../.github/actions/checkout-consumers/action.yml) before building. A previous successful CI run may concern a different revision. Repeating the checks costs runner time and makes a missing consumer or upstream outage a release blocker. Keep the previous trusted pin until the failing dependency is available. Restore moved paths only after confirming where mapping decisions live.
+
+Release maintainers should compare the [MITRE source tag](https://github.com/mitre-attack/attack-stix-data/tree/v19.2) with [pinned hashes](../attack_v19_core/download.py), inspect the original and replacement technique in the same domain, then run each installed consumer on a known input. Test missing data separately. A passing source check cannot authorize a dependency upgrade on its own. The package version alone cannot identify the exact MCP build.
+
 ## Roadmap
+
+For a consumer maintainer, the next investment after mandatory verification is an installed-package test per pin. It costs more to provision three environments than to extend literal matching, but can uncover changed imports and differences in runtime resolution. Start with the required detector dependency. Require a reproducible mapping and an observable error on missing data. Defer automatic pin bumps until owners agree on remap semantics.
+
+The proposed release owner should record unresolved or retired literal IDs divided by unique inspected IDs per consumer and median time from pin proposal to signed disposition per release. Use the [mapping checks](../tests/test_integration_v19_chain.py) and review timestamps. Both baselines are **Not measured**. Require zero unresolved IDs in scope, report absent inputs as blocked and track pending reviews separately. Set a review time target only after measuring a cycle. Neither metric covers dynamic IDs or detection quality.
+
 
 Review the consumer pins before upgrading them. Require fresh dataset hashes and a remap review before adopting a later ATT&CK release. No public package-index availability is assumed.
 
