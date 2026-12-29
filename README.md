@@ -66,11 +66,13 @@ The CLI's Navigator output is an inventory, not a detection coverage score. Use 
 - [Dated CI run](https://github.com/poojakira/attack-v19-core/actions/runs/45212837894) records a later successful workflow at its own source revision. Do not infer the current test count from the workflow conclusion.
 - [Historical README at its original commit](https://github.com/poojakira/attack-v19-core/blob/76cf874cd6d8a012c20a76efc06b44907663751d/README.md) preserves prior test, performance, data inventory and poster records.
 
-To reproduce checks at a selected revision:
+For release verification, first provision the [three pinned checkouts](.github/actions/checkout-consumers/action.yml) under `consumers/` using the listed repository names and revisions. The mandatory mode fails on missing sources. Without the variable below, local runs can skip missing consumers.
 
 ```bash
 python -m pip install -e ".[dev]"
 python -m attack_v19_core.download
+# Point to the root containing the three pinned repository checkouts.
+export ATTACK_V19_CONSUMERS_DIR="$PWD/consumers"
 python -m pytest tests/ -q -rs
 ```
 

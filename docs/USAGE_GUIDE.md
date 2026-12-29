@@ -11,15 +11,12 @@ points with other tools in the portfolio, and common query patterns.
 # Install the package and its dependencies
 pip install -e .
 
-# Download STIX bundles (required before first use)
-python -m attack_core.download
-
-# Or set a custom data directory
-export ATTACK_DATA_DIR=/path/to/stix/bundles
+# Download STIX bundles (required before first use).
+# To change the cache directory, set ATTACK_DATA_DIR before downloading.
+python -m attack_v19_core.download
 ```
 
-The STIX bundles are cached in `~/attack_data/` by default. Each bundle is
-approximately 30 MB.
+The default cache directory is `~/attack_data/`. Bundle sizes differ by domain.
 
 ---
 
@@ -38,7 +35,7 @@ index = ATTACKIndex(loader)
 # Look up a technique by ID
 technique = index.get("T1059")
 print(technique.name)  # "Command and Scripting Interpreter"
-print(technique.platforms)  # ["Windows", "macOS", "Linux"]
+print(technique.platforms)  # supported platforms for this technique
 print(technique.tactic_ids)  # ["execution"]
 
 # Get sub-techniques
@@ -53,9 +50,11 @@ for s in subs:
 
 ### ATTACKLoader
 
-Parses STIX 2.0 JSON bundles into typed Pydantic models.
+Projects selected records from pinned STIX bundles into typed Pydantic models.
 
 ```python
+from pathlib import Path
+
 loader = ATTACKLoader(stix_dir=Path("~/attack_data"))
 ```
 
@@ -111,6 +110,8 @@ builder = ATTACKMappingBuilder(index)
 Renders the ATT&CK matrix in multiple output formats.
 
 ```python
+from attack_v19_core import ATTACKMatrix
+
 matrix = ATTACKMatrix(index)
 ```
 
@@ -162,7 +163,7 @@ for t in results[:5]:
 ### Export ATT&CK Navigator layer
 
 ```python
-from attack_core.matrix import NavigatorLayerReporter
+from attack_v19_core.matrix import NavigatorLayerReporter
 
 reporter = NavigatorLayerReporter()
 mappings = builder.build_many(["T1059", "T1053", "T1547"], confidence=0.9)
@@ -185,98 +186,9 @@ print(f"ICS: {len(ics_techniques)} techniques, {len(ics_subs)} sub-techniques")
 
 ## Integration with Portfolio Tools
 
-### mcp-agent-security-gateway
+The [consumer table](PRODUCT.md) distinguishes source checkouts from installed packages. The scanner's optional Python integration lives in `scanner/attack_mapping/enricher.py`. The gateway uses literal identifiers under `src/mcp_monitor/siem/`. The detector holds rules in several files under `detection_engine/`.
 
-The MCP Agent Security Gateway uses `attack-v19-core` to map detected tool
-invocations to ATT&CK techniques. When the gateway intercepts an MCP tool
-call that matches a threat pattern, it:
-
-1. Receives a candidate technique ID from its detection rules
-2. Uses `ATTACKMappingBuilder.build()` to produce a full `ATTACKMapping`
-3. Embeds the mapping in its security alert payload
-4. Leverages revocation resolution to handle legacy rule IDs transparently
-
-```python
-# In mcp-agent-security-gateway/src/detection/mapper.py
-from attack_v19_core import ATTACKLoader, ATTACKIndex, ATTACKMappingBuilder
-
-loader = ATTACKLoader()
-index = ATTACKIndex(loader)
-builder = ATTACKMappingBuilder(index)
-
-
-def map_detection_to_attack(rule_technique_id: str, confidence: float):
-    """Map a detection rule's technique ID to a full ATT&CK v19 mapping."""
-    mapping = builder.build(rule_technique_id, confidence)
-    if mapping is None:
-        return None
-    return {
-        "attack_mapping": mapping.model_dump(),
-        "tactic": mapping.tactic_name,
-        "technique": mapping.technique_name,
-        "severity_boost": mapping.confidence > 0.8,
-    }
-```
-
-Key integration points:
-- Automatic revocation handling (gateway rules may reference v18 IDs)
-- Platform filtering to scope alerts to relevant infrastructure
-- Confidence scoring passed through to alert prioritization
-- Navigator layer export for SOC visibility dashboards
-
-### hf-model-provenance-scanner
-
-The HuggingFace Model Provenance Scanner maps supply chain risks found in
-ML model artifacts to ATT&CK techniques. It uses `attack-v19-core` for:
-
-1. Mapping pickle deserialization exploits → T1059 (Code Execution)
-2. Mapping model poisoning indicators → T1195 (Supply Chain Compromise)
-3. Mapping credential exposure in configs → T1552 (Unsecured Credentials)
-4. Generating Navigator layers showing the risk surface
-
-```python
-# In hf-model-provenance-scanner/src/risk_mapper.py
-from attack_v19_core import ATTACKLoader, ATTACKIndex, ATTACKMappingBuilder
-from attack_v19_core.models import Domain
-
-loader = ATTACKLoader()
-index = ATTACKIndex(loader)
-builder = ATTACKMappingBuilder(index)
-
-RISK_TO_TECHNIQUE = {
-    "pickle_exploit": ("T1059", 0.95),
-    "supply_chain_poisoning": ("T1195", 0.90),
-    "exposed_credentials": ("T1552", 0.85),
-    "model_backdoor": ("T1195.003", 0.80),
-    "unsafe_deserialization": ("T1059.006", 0.90),
-}
-
-
-def map_scan_finding(risk_type: str) -> dict | None:
-    """Convert a scan finding to an ATT&CK-annotated risk report."""
-    if risk_type not in RISK_TO_TECHNIQUE:
-        return None
-    technique_id, confidence = RISK_TO_TECHNIQUE[risk_type]
-    mapping = builder.build(technique_id, confidence)
-    if mapping is None:
-        return None
-    return {
-        "risk_type": risk_type,
-        "attack_technique": mapping.technique_name,
-        "attack_tactic": mapping.tactic_name,
-        "confidence": mapping.confidence,
-        "platforms": mapping.platforms,
-        "detection_guidance": mapping.data_sources,
-    }
-```
-
-Key integration points:
-- Maps ML-specific risks to ATT&CK technique IDs
-- Produces structured reports with tactic context
-- Uses data sources field to recommend detection telemetry
-- Supports batch mapping via `build_many()` for full scan reports
-
----
+To audit these names without running downstream code, use the [mandatory consumer tests](../README.md#verification). Validate each installed package separately before shipping an upgrade.
 
 ## CLI Usage
 
@@ -284,16 +196,16 @@ The library includes a CLI for common operations:
 
 ```bash
 # Download STIX bundles from MITRE
-python -m attack_core.download
+python -m attack_v19_core.download
 
 # Look up a technique
-python -m attack_core lookup T1059
+python -m attack_v19_core lookup T1059
 
 # List all v19 technique ID remaps (revocations)
-python -m attack_core revoked
+python -m attack_v19_core revoked
 
 # Generate an ATT&CK Navigator layer
-python -m attack_core navigator --output layer.json --domain enterprise
+python -m attack_v19_core navigator --output layer.json --domain enterprise
 ```
 
 ---
@@ -326,7 +238,7 @@ The library uses explicit error patterns:
 try:
     loader = ATTACKLoader()
 except FileNotFoundError as e:
-    print(f"Run 'python -m attack_core.download' first: {e}")
+    print(f"Run 'python -m attack_v19_core.download' first: {e}")
 
 # Returns None if technique not found (does not raise)
 technique = index.get("T9999")
@@ -343,7 +255,7 @@ assert mapping is None
 
 | Operation                    | Time Complexity | Notes                            |
 |------------------------------|-----------------|----------------------------------|
-| `ATTACKLoader()` construction | O(N)           | Parses ~2100 STIX objects        |
+| `ATTACKLoader()` construction | O(N)           | Verifies and parses bundle bytes        |
 | `ATTACKIndex()` construction  | O(N)           | One pass to build all indexes    |
 | `index.get(id)`              | O(1)            | Dictionary lookup                |
 | `index.by_tactic(id)`        | O(K)            | K = techniques in that tactic    |
@@ -351,15 +263,15 @@ assert mapping is None
 | `index.search(keyword)`      | O(N)            | Linear scan over all techniques  |
 | `builder.build(id, conf)`    | O(1)            | Lookup + object construction     |
 
-Initial load time is dominated by `mitreattack-python` STIX parsing (~2-5
-seconds). The `_RAW_CACHE` ensures subsequent `ATTACKLoader` instances in
-the same process reuse parsed data.
+Each loader verifies and parses the cached files by default. Reuse the loader and index for repeated queries against the same snapshot. Measure startup separately from lookup.
 
 ---
 
 ## Testing
 
 ```bash
+# Provision pinned consumer sources as described in README.md.
+export ATTACK_V19_CONSUMERS_DIR="$PWD/consumers"
 # Run full test suite
 pytest tests/ -q
 

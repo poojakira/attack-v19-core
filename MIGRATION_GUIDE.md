@@ -5,20 +5,13 @@
 ### Why two packages?
 attack_core/ is a compatibility shim preserved to avoid breaking downstream
 callers that import `from attack_core import ...`. attack_v19_core/ is the
-canonical package. The shim simply re-exports everything from attack_v19_core.
+canonical package. Use the canonical namespace for new code.
 
 ### Migration path
 Replace: `from attack_core import ATTACKLoader, Domain`
 With:    `from attack_v19_core import ATTACKLoader, Domain`
 
-Or use the package name directly:
-```
-pip install attack-v19-core
-from attack_v19_core import ATTACKLoader
-```
-
-### Deprecation timeline
-attack_core/ shim will be removed in v20.0.0.
+Install from a reviewed checkout with `python -m pip install -e ".[dev]"`. Run `python -m attack_v19_core.download` to provision verified data. The deprecated import path remains available for compatibility.
 
 ---
 
@@ -30,8 +23,8 @@ This guide helps downstream consumers migrate from ATT&CK v18 to v19.
 |----------|-----|-----|-----------------|
 | Tactic TA0005 | "Defense Evasion" | "Stealth" | Update display names, dashboards |
 | New Tactic | N/A | TA0112 "Defense Impairment" | Add to tactic lists, Navigator layers |
-| 17 Techniques | Active | Revoked | Remap rule tables (see table below) |
-| 48 Techniques | N/A | New | Add to rule tables, detection coverage |
+| 22 release mappings | Active | Revoked | Remap rule tables (see table below) |
+| New technique IDs | N/A | Added | Review the pinned data before updating rule tables |
 
 ## Step 1: Update Tactic References
 
@@ -70,10 +63,10 @@ TACTICS = [
 }
 ```
 
-Use the new `NavigatorLayerReporter` in `attack_core.matrix`:
+Use the new `NavigatorLayerReporter` in `attack_v19_core.matrix`:
 ```python
-from attack_core.matrix import NavigatorLayerReporter
-from attack_core.models import ATTACKMapping, Domain
+from attack_v19_core.matrix import NavigatorLayerReporter
+from attack_v19_core.models import ATTACKMapping, Domain
 
 reporter = NavigatorLayerReporter()
 layer_json = reporter.generate("my_repo", mappings_list)
@@ -81,10 +74,10 @@ layer_json = reporter.generate("my_repo", mappings_list)
 
 ## Step 2: Remap Revoked Technique IDs
 
-The `V19_REVOCATION_MAP` in `attack_core.constants` provides automatic remapping:
+The `V19_REVOCATION_MAP` in `attack_v19_core.constants` provides automatic remapping:
 
 ```python
-from attack_core.constants import V19_REVOCATION_MAP
+from attack_v19_core.constants import V19_REVOCATION_MAP
 
 
 # Auto-remap any technique ID
@@ -105,7 +98,7 @@ assert remap_technique_id("T1534") == "T1684.001"
 |----------------|----------------|
 | `"T1562"`, `"T1562.001"` | `"T1685"` |
 | `"T1562.002"` | `"T1685.001"` |
-| `"T1562.006"` | `"T1685.003"` |
+| `"T1562.006"` | `"T1685"` |
 | `"T1089"` | `"T1685"` |
 | `"T1070.001"` | `"T1685.005"` |
 | `"T1070.002"` | `"T1685.006"` |
@@ -172,42 +165,18 @@ assert remap_technique_id("T1534") == "T1684.001"
 
 ## Step 4: Update Dependency
 
-### pyproject.toml / setup.py
-```toml
-[project]
-dependencies = [
-    "attack-v19-core>=1.0.0",  # Was attack-v18-core or similar
-]
-```
+For a dependency outside this checkout, pin the full Git SHA you reviewed. Use the [HF scanner example](https://github.com/poojakira/hf-model-provenance-scanner/blob/05b7b310b57db1e2ad213e02575eed9b52c4b081/pyproject.toml) as a syntax reference. Verify the chosen revision against your consumer before changing its lockfile.
 
-### Pin Exact Version for Reproducibility
-```toml
-dependencies = [
-    "attack-v19-core==1.0.0",
-]
-```
+## Step 5: Run migration tests
 
-## Step 5: Run Migration Tests
+From the Core checkout, provision the consumer repositories at the [pinned source revisions](.github/actions/checkout-consumers/action.yml). Run the mandatory source checks and the invalid-ID controls.
 
 ```bash
-# 1. Install updated core
-pip install -e ../attack-v19-core
-
-# 2. Run enricher tests
-pytest tests/test_attack_mapping.py -v
-
-# 3. Validate no revoked IDs in rule tables
-python -c "
-from attack_mapping.enricher import ATTACKEnricher
-from attack_core.constants import V19_REVOCATION_MAP
-
-enricher = ATTACKEnricher(...)
-all_tids = [tid for tids in enricher._rule_table.values() for tid in tids]
-revoked = [tid for tid in all_tids if tid in V19_REVOCATION_MAP]
-assert not revoked, f'Revoked IDs still in rule table: {revoked}'
-print('PASS: No revoked IDs in rule tables')
-"
+export ATTACK_V19_CONSUMERS_DIR="$PWD/consumers"
+python -m pytest tests/test_integration_v19_chain.py tests/test_official_validation.py -q -rs
 ```
+
+Then test the installed package inside each consumer's own environment. Source checks alone do not establish runtime compatibility.
 
 ## Step 6: Verify Dashboard/Alert Updates
 
@@ -226,7 +195,7 @@ print('PASS: No revoked IDs in rule tables')
 ## Rollback Plan
 
 If issues arise:
-1. Pin `attack-v19-core==0.1.0` (pre-v19) in dependencies
+1. Restore the last verified consumer lockfile, Core revision and matching dataset
 2. Revert rule table changes
 3. Regenerate Navigator layers with v18 format
 4. Report issues to upstream
@@ -235,4 +204,4 @@ If issues arise:
 
 - Check `CHANGELOG.md` for full change list
 - Run `pytest tests/test_v19_structure.py` to validate v19 compliance
-- See `attack_core.constants.V19_REVOCATION_MAP` for complete remapping
+- See `attack_v19_core.constants.V19_REVOCATION_MAP` for complete remapping
