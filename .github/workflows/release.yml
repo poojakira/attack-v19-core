@@ -53,6 +53,7 @@ jobs:
         with:
           name: dist
           path: dist/
+          if-no-files-found: error
           retention-days: 5
 
   generate-sbom:
@@ -92,6 +93,7 @@ jobs:
         with:
           name: sbom
           path: sbom.cdx.json
+          if-no-files-found: error
           retention-days: 90
 
   sign:
@@ -123,6 +125,7 @@ jobs:
         with:
           name: sigstore-signatures
           path: dist/*.sigstore.json
+          if-no-files-found: error
           retention-days: 90
 
   attest:
