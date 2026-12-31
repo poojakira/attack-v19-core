@@ -3,7 +3,7 @@
 **Code snapshot:** `22cc9ee3e08406a446bf500f84ea1d8fb53a6a6d`  
 **CI run:** https://github.com/poojakira/attack-v19-core/actions/runs/36783662812
 
-| Metric | Current value |
+| Metric | Snapshot value |
 |---|---:|
 | Tests passed | **165** |
 | Statement coverage | **63.83%** |

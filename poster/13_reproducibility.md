@@ -12,7 +12,7 @@ python -m pip install -e ".[dev]"
 pytest tests/ -q --cov=attack_v19_core --cov-report=term
 ```
 
-Expected current-main evidence:
+Historical CI evidence for the pinned snapshot only. The commands above require the matching ATT&CK data. See the [current validation guide](../README.md) for data setup and mandatory consumer checkouts.
 
 - **165 passed**
 - **63.83% statement coverage**
