@@ -28,7 +28,7 @@ A typed ATT&CK v19 data layer that normalizes findings across version churn by r
 
 ## Current Verified Evidence
 
-Current-main Python 3.12 CI reports:
+Snapshot Python 3.12 CI reports:
 
 - **165 tests passed**.
 - **63.83% statement coverage**; CI gate is 60%.
@@ -55,4 +55,4 @@ python -m pip install -e ".[dev]"
 pytest tests/ -q --cov=attack_v19_core --cov-report=term
 ```
 
-Expected current CI evidence: **165 passed**, **63.83% coverage**.
+Recorded for this historical snapshot with matching ATT&CK data only: **165 passed**, **63.83% coverage**.
